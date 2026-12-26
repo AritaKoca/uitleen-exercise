@@ -114,7 +114,7 @@ app.post("/api/tools/:id/lend", async (req: Request, res: Response) => {
 			.select("*")
 			.table("students")
 			.where({ studentNumber: studentNumber })
-			.first();
+			.first(); //"we only want one matching student"
 		if (
 			!student ||
 			student.firstName.toLowerCase() !== firstName.toLowerCase()
@@ -137,14 +137,21 @@ app.post("/api/tools/:id/lend", async (req: Request, res: Response) => {
 
 		// whereNull makes sure two students cannot lend the same tool at the same time
 		const updatedRows = await db
-			.update({ lentToStudentId: student.id })
-			.table("tools")
-			.where({ id: tool.id })
+			.update({ lentToStudentId: student.id }) // "Change the lentToStudentId column to the student's ID."
+			.table("tools") // "Make this change in the tools table."
+			.where({ id: tool.id }) // "Only update the tool whose ID matches tool.id."
 			.whereNull("lentToStudentId");
 		if (updatedRows === 0) {
 			res.status(409).send({ error: "This tool is already lent out" });
 			return;
 		}
+		const toInsert = {
+			toolId: tool.id, // -> We need to know which tool was borrowed. So we use its ID.
+			studentId: student.id, // -> We need to know who borrowed it. So we use their ID.
+			lentAt: new Date().toISOString(), // -> when tool was borrowed. new Date() gets the current date and time. .toISOString() converts it into a standard text format.
+			returnedAt: null, // -> The tool has just been borrowed. It hasn't been returned yet. So the return date is empty (null).
+		};
+		const insertedLoans = await db.insert(toInsert).into("loans"); // -> Wait until the database finishes saving the information. Adds a row to loans. Adds a row. Insert it into loans, which is the table we created in our migrations.
 
 		res.send({ ...tool, lentToStudentId: student.id });
 	} catch (e) {
@@ -167,12 +174,24 @@ app.post("/api/tools/:id/return", async (req: Request, res: Response) => {
 		}
 
 		const updatedRows = await db
-			.update({ lentToStudentId: null })
+			.update({ lentToStudentId: null }) // → Returns the number of rows changed. Mark the tool as available again.
 			.table("tools")
-			.where({ id: tool.id })
-			.whereNotNull("lentToStudentId");
+			.where({ id: tool.id }) // → Only change this tool.
+			.whereNotNull("lentToStudentId"); // → Only change it if someone currently has it. If its not null -> if its given back -> we write the student Id -> nul = not yet returned
 		if (updatedRows === 0) {
 			res.status(409).send({ error: "This tool is not lent out" });
+			return;
+		}
+
+		const updatedLoansRows = await db
+			.update({
+				returnedAt: new Date().toISOString(),
+			}) // Save the current date and time
+			.table("loans")
+			.where({ toolId: tool.id }) // Find loans for this tool
+			.whereNull("returnedAt"); // where returned at date is null -> where not yet returned -> Only find loans that are still open/ haven't been returned
+		if (updatedLoansRows === 0) {
+			res.status(409).send({ error: "No record updated in Loans table" });
 			return;
 		}
 
@@ -181,6 +200,43 @@ app.post("/api/tools/:id/return", async (req: Request, res: Response) => {
 		console.error(e);
 		res.status(500).send({ error: "Something went wrong" });
 	}
+});
+
+app.get("/api/tools/:id/history", async (req: Request, res: Response) => {
+	const history = await db
+		.select("*")
+		.table("loans")
+		.where("toolId", req.params.id)
+		.first();
+
+	res.send(history);
+	if (!history) res.status(404).send({ error: "Tool not found" });
+	return;
+
+	// We want information from three different database tables, but want to return it as one result.
+	// We want to combine information from these three tables: loans, students, tools
+	// Return the loans of one tool, newest first, with firstName, lentAt and returnedAt.
+	// The code is a database query: A query is simply a question you ask your database. -> "Can you give me the borrowing history of this tool, including who borrowed it and when?"
+	db.select([
+		"loans.id",
+		"students.firstName",
+		"tools.name",
+		"loans.lentAt",
+		"loans.returnedAt",
+	]) // -> "These are the columns I want to get back.": Get loan history
+		.join("students", "students.id", "loans.studentId") // -> "Connect each loan to the student who borrowed it.": Student's first name
+		.join("tools", "tools.id", "loans.toolId") // -> But now we're connecting loans to tools.: Tool's name
+		.table("loans") // -> "Start by looking in the loans table." Because we're trying to find loan history.
+		.where({ toolId: req.params.id }) // -> "Only return loans belonging to the requested tool.": One specific tool
+		.orderBy("loans.id", "DESC") // -> "Sort the loans by their ID, from highest to lowest.": Newest first
+		.then((data) => {
+			console.log(data);
+			res.send(data);
+		})
+		.catch((e) => {
+			console.error(e);
+			res.status(500).send({ error: "Something went wrong" });
+		});
 });
 
 app.listen(port, () => {
