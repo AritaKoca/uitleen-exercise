@@ -145,13 +145,14 @@ app.post("/api/tools/:id/lend", async (req: Request, res: Response) => {
 			res.status(409).send({ error: "This tool is already lent out" });
 			return;
 		}
+
 		const toInsert = {
 			toolId: tool.id, // -> We need to know which tool was borrowed. So we use its ID.
 			studentId: student.id, // -> We need to know who borrowed it. So we use their ID.
 			lentAt: new Date().toISOString(), // -> when tool was borrowed. new Date() gets the current date and time. .toISOString() converts it into a standard text format.
 			returnedAt: null, // -> The tool has just been borrowed. It hasn't been returned yet. So the return date is empty (null).
 		};
-		const insertedLoans = await db.insert(toInsert).into("loans"); // -> Wait until the database finishes saving the information. Adds a row to loans. Adds a row. Insert it into loans, which is the table we created in our migrations.
+		await db.insert(toInsert).into("loans"); // -> Wait until the database finishes saving the information. Adds a row to loans. Adds a row. Insert it into loans, which is the table we created in our migrations.
 
 		res.send({ ...tool, lentToStudentId: student.id });
 	} catch (e) {
@@ -203,42 +204,45 @@ app.post("/api/tools/:id/return", async (req: Request, res: Response) => {
 });
 
 app.get("/api/tools/:id/history", async (req: Request, res: Response) => {
-	const history = await db
-		.select("*")
-		.table("loans")
-		.where("toolId", req.params.id)
-		.first();
+	try {
+		//does the tool exist?
+		const tool = await db
+			.select("*")
+			.table("tools")
+			.where({ id: req.params.id })
+			.first();
+		if (!tool) {
+			res.status(404).send({ error: "Tool not found" });
+			return;
+		}
 
-	res.send(history);
-	if (!history) res.status(404).send({ error: "Tool not found" });
-	return;
+		const loansHistory = await db
+			.select([
+				"loans.id",
+				"Student.firstName",
+				"loans.lentAt",
+				"loans.returnedAt",
+			])
+			.table("loans")
+			.where({ toolId: tool.id }) //Which rows do I want? "returns the loans of one tool" .where({ toolId: req.params.id }) zelfde
+			.join("students", "students.id", "loans.studentId")
+			.orderBy("loans.id", "desc");
 
-	// We want information from three different database tables, but want to return it as one result.
-	// We want to combine information from these three tables: loans, students, tools
-	// Return the loans of one tool, newest first, with firstName, lentAt and returnedAt.
-	// The code is a database query: A query is simply a question you ask your database. -> "Can you give me the borrowing history of this tool, including who borrowed it and when?"
-	db.select([
-		"loans.id",
-		"students.firstName",
-		"tools.name",
-		"loans.lentAt",
-		"loans.returnedAt",
-	]) // -> "These are the columns I want to get back.": Get loan history
-		.join("students", "students.id", "loans.studentId") // -> "Connect each loan to the student who borrowed it.": Student's first name
-		.join("tools", "tools.id", "loans.toolId") // -> But now we're connecting loans to tools.: Tool's name
-		.table("loans") // -> "Start by looking in the loans table." Because we're trying to find loan history.
-		.where({ toolId: req.params.id }) // -> "Only return loans belonging to the requested tool.": One specific tool
-		.orderBy("loans.id", "DESC") // -> "Sort the loans by their ID, from highest to lowest.": Newest first
-		.then((data) => {
-			console.log(data);
-			res.send(data);
-		})
-		.catch((e) => {
-			console.error(e);
-			res.status(500).send({ error: "Something went wrong" });
-		});
+		res.send(loansHistory);
+		//.then((data) => {
+		//console.log(data);
+		//res.send(data);
+		// }) zelfde
+	} catch (e) {
+		console.error(e);
+		res.status(500).send({ error: "Something went wrong" });
+	}
 });
 
 app.listen(port, () => {
 	console.log(`Media Lab tools is running on http://localhost:${port}`);
 });
+// We want information from three different database tables, but want to return it as one result.
+// We want to combine information from these three tables: loans, students, tools
+// Return the loans of one tool, newest first, with firstName, lentAt and returnedAt.
+// The code is a database query: A query is simply a question you ask your database. -> "Can you give me the borrowing history of this tool, including who borrowed it and when?"
