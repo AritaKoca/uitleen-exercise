@@ -2,7 +2,6 @@ import type { Knex } from "knex";
 
 export async function up(knex: Knex): Promise<void> {
 	await knex.schema.createTable("loans", function (table) {
-		table.increments();
 		table.increments("id");
 		table
 			.integer("toolId")

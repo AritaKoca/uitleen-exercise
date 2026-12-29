@@ -4,10 +4,12 @@ import Loan from "./loans.js";
 const API_URI = "http://localhost:3000";
 
 function init() {
-	document.getElementById("submitForm")?.addEventListener("click", (event) => {
-		event.preventDefault();
-		addTool();
-	});
+	document
+		.getElementById("submitAddToolForm")
+		?.addEventListener("click", (event) => {
+			event.preventDefault();
+			addTool();
+		});
 	getToolListAndDisplay();
 }
 
@@ -36,6 +38,7 @@ function getToolListAndDisplay() {
 			addClickListeners("lend-button", "tool-lend-", lendTool);
 			addClickListeners("return-button", "tool-return-", returnTool);
 			addClickListeners("delete-button", "tool-delete-", deleteTool);
+			addClickListeners("history-button", "tool-history-", toolHistory);
 		})
 		.catch((e) => {
 			console.error(e);
@@ -111,12 +114,52 @@ function deleteTool(id: string) {
 }
 
 function toolHistory(id: string) {
-	addClickListeners("history-button", "tool-history-", toolHistory);
 	const historyContainer = document.getElementById(
 		// we make the history into a container, in it we get the elements by their id as documents
 		"history-container-" + id, // this is a place to display the history table (with the id's)
 	) as HTMLDivElement;
 	historyContainer.innerHTML = ""; // This clears the old history before displaying it again.
+	//ask the backend for the history
+	fetch(API_URI + "/api/tools/" + id + "/history")
+		.then((r) => r.json()) //gets the history from the backend
+		.then((data) => {
+			const table = document.createElement("table"); //makes an empty table that isn't on the page yet
+			const headerRow = `<tr><th>name</th><th>start</th><th>Duration</th></tr>`; //adds the row with the titles
+			table.insertAdjacentHTML("beforeend", headerRow); //adds HTML to an element, without removing what's already there. "add it at the end, inside this element"
+			// createElement("table") gives you an empty table, add the row with the titles, so it's on top. The loans come under it.
+
+			const amountOfTimesText = `<p>Lent out ${data.length} times</p>`; //puts the text in the <div>, gives the number of items in a list.
+			document
+				.getElementById("history-container-" + id) //The <div> is on the page, so you have to find it first with getElementById.
+				?.insertAdjacentHTML("beforeend", amountOfTimesText);
+			//getElementById gives null if it finds nothing. ?. means: "only continue if it exists". Without it, TypeScript gives an error.
+			// historyContainer.insertAdjacentHTML("beforeend", amountOfTimesText); //kan ook
+
+			data.forEach((record: any) => {
+				//makes a Loan for each record and adds its row
+				const loanInstance = new Loan(
+					record.id,
+					record.firstName,
+					record.name,
+					record.lentAt,
+					record.returnedAt,
+				);
+				console.log(loanInstance);
+				const htmlString = loanInstance.renderHTMLString();
+				//loanInstance is an object with data, and you can't put that on a page.
+				//renderHTMLString() turns it into text with HTML: <tr><td>Emma</td>...</tr>.
+				table.insertAdjacentHTML("beforeend", htmlString); //puts the finished table on the page, under the text
+			});
+
+			console.log(table);
+			document
+				.getElementById("history-container-" + id)
+				?.insertAdjacentElement("beforeend", table); //"add it at the end, inside this element"
+			//createElement makes the table only in memory, so nobody can see it yet.
+			//This line puts it on the page. Without it, you'd only see "Lent out 3 times".
+		});
+	console.log(id);
+	// => find the <div>, fetch the history, make a Loan per row, and show the table.
 }
 
 function addTool() {

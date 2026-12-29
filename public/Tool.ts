@@ -42,6 +42,12 @@ export default class Tool {
       <article id="tool-${this.id}">
         <h2>${escapeHtml(this.name)}</h2>
         <p>${escapeHtml(this.description ?? "")}</p>${statusAndButton}
+
+		<h3>History</h3>
+
+		<div id="history-container-${this.id}"></div>
+
+		<button class="history-button" id="tool-history-${this.id}">History</button>
         <button class="delete-button" id="tool-delete-${this.id}">Delete</button>
       </article>
     `;

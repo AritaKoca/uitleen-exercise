@@ -191,10 +191,6 @@ app.post("/api/tools/:id/return", async (req: Request, res: Response) => {
 			.table("loans")
 			.where({ toolId: tool.id }) // Find loans for this tool
 			.whereNull("returnedAt"); // where returned at date is null -> where not yet returned -> Only find loans that are still open/ haven't been returned
-		if (updatedLoansRows === 0) {
-			res.status(409).send({ error: "No record updated in Loans table" });
-			return;
-		}
 
 		res.send({ ...tool, lentToStudentId: null });
 	} catch (e) {
@@ -219,7 +215,7 @@ app.get("/api/tools/:id/history", async (req: Request, res: Response) => {
 		const loansHistory = await db
 			.select([
 				"loans.id",
-				"Student.firstName",
+				"student.firstName",
 				"loans.lentAt",
 				"loans.returnedAt",
 			])
